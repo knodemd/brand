@@ -924,11 +924,89 @@ Geist / Geist Mono text, so install the fonts from `04 Typography` before editin
 | `Posts & Stories` | story | 1080 × 1920 |
 | `Presentation` | slide-cover, slide-content, slide-end | 1920 × 1080 |
 | `Stationery` | business-card front and back (print PDFs, no bleed) | 85 × 55 mm |
+| `App Store` | iphone, five screenshots | 1320 × 2868 |
+| `App Store` | iphone-duo-outer and iphone-duo-inner, five each | 1398 × 2034, 2007 × 2853 |
+| `App Store` | ipad, five screenshots | 2064 × 2752 |
+
+## App Store screenshots
+
+App Store Connect scales the iPhone ones for every smaller iPhone, and the iPad ones for every
+smaller iPad. From April 2027 an app built with the iOS 27.1 SDK or later needs those of iPhone Duo too.
+
+1. Capture each screen in a simulator of that device (Command-S), upright, in English and with
+   made-up notes. Save it as `<device>/<name>.png`, such as `iphone/2-write.png`.
+2. Run `KNODE_SCREENS=<folder> python3 Source/kit.py app_store`. The images to upload are in `store`
+   inside that folder, without transparency, as App Store Connect asks.
+
+The captions are in `SHOTS`, in `Source/kit.py`. Say only what the app in the store does.
 
 Banners are in `../09 Banners`.
 
 To change a headline, set it in Knode Block in your design tool or regenerate with `Source/kit.py`.
 """)
+
+
+# ------------------------------------------------------------------ 10 templates - App Store screenshots
+# Portrait sizes App Store Connect takes: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/
+STORE = [   # (name, width, height, corner of the screen as a part of its width)
+    ("iphone", 1320, 2868, .13),
+    ("iphone-duo-outer", 1398, 2034, .09),
+    ("iphone-duo-inner", 2007, 2853, .05),
+    ("ipad", 2064, 2752, .03),
+]
+SHOTS = [   # (name, headline, line under it, background, text, accent for the last line)
+    ("1-connect", ["CONNECT YOUR", "THOUGHTS.", "NATURALLY."], "Your notes, and how they join.", INK, PAPER, INDIGO),
+    ("2-write", ["WRITE.", "LINK AS", "YOU GO."], "Plain Markdown, saved as you type.", INDIGO, INK, INK),
+    ("3-find", ["FIND IT BY", "WHAT IT", "MEANS."], "Words and meaning, on your device.", INK, PAPER, INDIGO),
+    ("4-record", ["SAY IT NOW.", "READ IT", "LATER."], "Recordings become text on your device.", INDIGO, INK, INK),
+    ("5-sync", ["ON EVERY", "DEVICE", "YOU HAVE."], "Encrypted before it leaves this one.", INK, PAPER, INDIGO),
+]
+
+
+def app_store():
+    """The screenshots of the App Store, with a place for the screen of the app.
+
+    With KNODE_SCREENS=<folder>, also the finished images, in `store` inside it: each takes
+    `<device>/<name>.png`, a capture of that device, such as `iphone/2-write.png`."""
+    from PIL import Image
+    screens = os.environ.get("KNODE_SCREENS")
+    widest = max(word(line, B["block"])[1] for shot in SHOTS for line in shot[1]) / 5
+    longest = max(len(shot[2]) for shot in SHOTS)
+    for device, w, h, corner in STORE:
+        # One size for all of them: they are seen side by side.
+        m = round(w * .08)
+        size = min((w - 2 * m) / widest, h * .046)
+        small = round(min(size * .62, (w - 2 * m) / longest / .5))
+        for name, lines, under, back, ink, accent in SHOTS:
+            hl, y = headline(lines, size, m, m * 1.25, [ink] * (len(lines) - 1) + [accent])
+            y += small * .9
+            body = f'<rect width="{w}" height="{h}" fill="{back}"/>' + hl + text_el(m, round(y), under, small, ink, 500)
+            # The screen keeps its shape and goes over the lower edge, never under the text.
+            top, sw = round(y + small * 1.5), round(w * .84)
+            sh, x, rad = round(sw * h / w), round(w * .08), round(sw * corner)
+            edge = round(w * .012)
+            frame = (f'<rect x="{x - edge}" y="{top - edge}" width="{sw + 2 * edge}" height="{sh + 2 * edge}" rx="{rad + edge}" fill="{INK if back == INDIGO else "#2A2A3C"}"/>'
+                     f'<clipPath id="screen"><rect x="{x}" y="{top}" width="{sw}" height="{sh}" rx="{rad}"/></clipPath>')
+            empty = (f'<rect x="{x}" y="{top}" width="{sw}" height="{sh}" rx="{rad}" fill="{PAPER}"/>'
+                     + text_el(x + sw * .5, top + (h - top) * .5, f"{device}/{name}.png", round(w * .026), INK, 400, "Geist Mono").replace("<text ", '<text text-anchor="middle" '))
+            page = lambda inside: (f'<!doctype html><meta charset=utf-8><style>{font_face_css(STAGE)}html,body{{margin:0}}svg{{display:block}}</style>'
+                                   + svg(f"0 0 {w} {h}", body + frame + inside, w, h))
+            folder = f"{D_TEMPLATES}/App Store"
+            write(f"{folder}/SVG/{device}-{name}.svg", svg(f"0 0 {w} {h}", body + frame + empty, w, h))
+            png = f"{folder}/PNG/{device}-{name}.png"
+            chrome(page(empty), png=png, size=(w, h))
+            Image.open(out(png)).convert("P", palette=Image.Palette.ADAPTIVE, colors=64).save(out(png), optimize=True)
+            shot = screens and os.path.join(screens, device, name + ".png")
+            if not shot or not os.path.exists(shot):
+                continue
+            sizes = Image.open(shot).size
+            if abs(sizes[0] / sizes[1] - w / h) > .02:
+                sys.exit(f"{shot} is {sizes[0]} x {sizes[1]}: it is not a capture of {device}, upright")
+            data = base64.b64encode(open(shot, "rb").read()).decode()
+            done = os.path.join(os.path.abspath(screens), "store", f"{device}-{name}.png")
+            chrome(page(f'<image href="data:image/png;base64,{data}" x="{x}" y="{top}" width="{sw}" height="{sh}" preserveAspectRatio="xMidYMin slice" clip-path="url(#screen)"/>'), png=done, size=(w, h))
+            # App Store Connect refuses transparency.
+            Image.open(done).convert("RGB").save(done, optimize=True)
 
 
 # ------------------------------------------------------------------ 09 banners - repository previews
@@ -1329,7 +1407,7 @@ if __name__ == "__main__":
     shutil.rmtree(STAGE, ignore_errors=True)
     os.makedirs(STAGE)
     steps = sys.argv[1:] or ["typography", "logos", "app_icon", "menu_bar", "favicon", "alphabet", "colour", "icons", "platforms", "patterns", "inkscape",
-                             "icns", "favicon_ico", "templates", "repo_previews", "readme_headers", "developers", "code", "legal", "guidelines"]
+                             "icns", "favicon_ico", "templates", "app_store", "repo_previews", "readme_headers", "developers", "code", "legal", "guidelines"]
     for step in steps:
         print("-", step, flush=True)
         if step == "inkscape":
