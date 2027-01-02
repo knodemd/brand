@@ -8,6 +8,7 @@ Every shape comes from engine.py: grid rows become outlines where every corner,
 convex or concave, is a quarter arc of half a cell.
 """
 import base64
+import itertools
 import json
 import os
 import plistlib
@@ -17,6 +18,7 @@ import struct
 import subprocess
 import sys
 import urllib.parse
+import zipfile
 
 from engine import path_d, polyline
 
@@ -38,6 +40,7 @@ D_GUIDE, D_LOGO, D_COLOUR, D_TYPE = "01 Brand Guidelines", "02 Logo", "03 Colour
 D_ICONS, D_VEC, D_ICON, D_WEB = "05 Icons", "06 Graphic Elements", "07 App Icon", "08 Web"
 D_BANNERS, D_TEMPLATES, D_DEV, D_CODE = "09 Banners", "10 Templates", "11 Developers", "12 Code"
 D_ICON_APP = D_ICON
+D_PRESS = "13 Press Kit"
 D_POSTS = f"{D_TEMPLATES}/Posts & Stories"
 D_PATTERNS = f"{D_VEC}/Patterns"
 # Who holds the rights reserved by the Knode Brand License.
@@ -49,6 +52,7 @@ BRAND_LICENCE_URL = "https://github.com/knodemd/brand-license"
 
 LOGO_FOLDERS = {"Horizontal": "Horizontal", "Stacked": "Stacked", "Mark": "Symbol", "Wordmark": "Wordmark"}
 
+pages = itertools.count()
 jobs = []          # (svg text, [(relative output path, width or None)])
 
 
@@ -126,7 +130,7 @@ def font_face_css(base):
 
 
 def chrome(html, png=None, pdf=None, size=None, transparent=False):
-    page = os.path.join(STAGE, f"page{len(os.listdir(STAGE)) if os.path.isdir(STAGE) else 0}.html")
+    page = os.path.join(STAGE, f"page{next(pages)}.html")
     os.makedirs(STAGE, exist_ok=True)
     open(page, "w").write(html)
     args = [CHROME, "--headless", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
@@ -1403,11 +1407,135 @@ def guidelines():
     chrome(printable, pdf=f"{D_GUIDE}/Knode Brand Guidelines.pdf")
 
 
+# ------------------------------------------------------------------ 13 press kit
+SOCIAL_SIZES = [   # (name, width, height)
+    ("wide-1600x900", 1600, 900),
+    ("link-1200x627", 1200, 627),
+    ("gallery-1270x760", 1270, 760),
+    ("square-1080x1080", 1080, 1080),
+    ("portrait-1080x1350", 1080, 1350),
+    ("story-1080x1920", 1080, 1920),
+]
+# No version and no date in them, so they stay true. Say only what the product does today.
+SOCIAL = {   # name: (background, text, last line, mark, screenshot or None, {language: (headline, line under it)})
+    "memory": (INK, PAPER, INDIGO, INDIGO, None, {
+        "en": (["ONE MEMORY", "FOR ALL YOUR", "AI AGENTS."], "Free and open source."),
+        "es": (["UNA MEMORIA", "PARA TODOS TUS", "AGENTES DE IA."], "Gratis y de código abierto.")}),
+    "access": (INDIGO, INK, INK, INK, None, {
+        "en": (["YOU DECIDE", "WHO READS", "WHAT."], "Each agent has its own permissions in each space."),
+        "es": (["TÚ DECIDES", "QUIÉN LEE", "QUÉ."], "Cada agente tiene sus permisos en cada espacio.")}),
+    "app": (INK, PAPER, INDIGO, INDIGO, "Mac/knode-mac-note.png", {
+        "en": (["SEE WHAT", "YOUR AIS", "REMEMBER."], "Read it, correct it, undo it."),
+        "es": (["MIRA LO QUE", "RECUERDAN", "TUS IAS."], "Léelo, corrígelo, deshazlo.")}),
+}
+
+
+def social():
+    """The images for launch day, in the sizes each network takes, in English and Spanish."""
+    from PIL import Image
+    shots = f"{D_PRESS}/Screenshots"
+
+    def draw(images):
+        """All on one page, cut apart after: starting Chrome is what takes time."""
+        # Each has its own clip path, or all would use the first.
+        page = "".join(s.replace('"screen"', f'"screen{n}"').replace("#screen", f"#screen{n}") for n, (s, *_) in enumerate(images))
+        sheet = os.path.join(STAGE, f"social{next(pages)}.png")
+        chrome(f"<!doctype html><meta charset=utf-8><style>{font_face_css(STAGE)}html,body{{margin:0}}svg{{display:block}}</style>{page}",
+               png=sheet, size=(max(i[2] for i in images), sum(i[3] for i in images)))
+        drawn, y = Image.open(sheet).convert("RGB"), 0
+        for _, png, w, h in images:
+            drawn.crop((0, y, w, y + h)).save(out(png), optimize=True)
+            y += h
+    for name, (back, ink, accent, mark, shot, words) in SOCIAL.items():
+        for lang, (lines, under) in words.items():
+            widest = max(word(line, B["block"])[1] for line in lines) / 5
+            images = []
+            for size_name, w, h in SOCIAL_SIZES:
+                wide, story = w > h, h > 1.6 * w
+                m = round(min(w, h) * .08)
+                # Stories keep the top and the bottom for the buttons of the network.
+                top, bottom = (270, 350) if story else (m, m)
+                room = (w * .46 if wide and shot else w * .74 if wide else w - 2 * m) - (m if wide and shot else 0)
+                # Accents reach the line above: those headlines need more air.
+                gap = 1.7 if re.search("[ÁÉÍÓÚÑ]", "".join(lines[1:])) else 1.35
+                size = min(room / widest, h * (.11 if wide else .075))
+                small = round(max(size * .42, min(w, h) * .032))
+                lh = round(min(w, h) * .05)
+                lg, _ = logo_g(m, top, lh, mark, ink)
+                hl, end = headline(lines, size, m, top + lh + m * (1.3 if wide else 1.1), [ink] * (len(lines) - 1) + [accent], gap)
+                end -= (gap - 1.35) * size
+                say = text_el(m, round(end + small * .9), under, small, ink, 500)
+                domain = text_el(w - m, round(top + lh * .78), B["domain"], small, ink, 500, "Geist Mono").replace("<text ", '<text text-anchor="end" ')
+                body, picture = f'<rect width="{w}" height="{h}" fill="{back}"/>', ""
+                if shot:
+                    sw, sh = Image.open(os.path.join(KIT, shots, shot)).size
+                    if wide:
+                        x, py = round(w * .5), round(top + lh + m * .9)
+                        pw = round((h - py) * 1.04 * sw / sh)
+                    else:
+                        x, py = m, round(end + small * 2.6)
+                        pw = round(max(w - m, (h - py - (bottom if story else -2)) * sw / sh))
+                    ph, r, edge = round(pw * sh / sw), round(min(w, h) * .016), round(min(w, h) * .006)
+                    picture = (f'<rect x="{x - edge}" y="{py - edge}" width="{pw + 2 * edge}" height="{ph + 2 * edge}" rx="{r + edge}" fill="#2A2A3C"/>'
+                               f'<clipPath id="screen"><rect x="{x}" y="{py}" width="{pw}" height="{ph}" rx="{r}"/></clipPath>'
+                               f'<image href="HREF" x="{x}" y="{py}" width="{pw}" height="{ph}" clip-path="url(#screen)"/>')
+                else:
+                    # From under the text down, over the lower edge.
+                    body += field_g("nodeFieldWide" if wide else "nodeFieldSquare", 0, max(end + small * 2.6, h * (.74 if wide else .55)), w, accent if back == INK else INK, .16)
+                s = svg(f"0 0 {w} {h}", body + picture + lg + domain + hl + say, w, h)
+                base = f"{D_PRESS}/Social/{{}}/{lang}/{name}-{size_name}-{lang}"
+                write(base.format("SVG") + ".svg", s.replace("HREF", urllib.parse.quote(f"../../../Screenshots/{shot}")))
+                png = base.format("PNG") + ".png"
+                page = s.replace("HREF", "file://" + urllib.parse.quote(os.path.join(KIT, shots, str(shot))))
+                images.append((page, png, w, h))
+            draw(images)
+    # The square that Product Hunt shows beside the name.
+    k = 240 * .7 / LW
+    s = svg("0 0 240 240", f'<rect width="240" height="240" fill="{INK}"/><g transform="translate({120 - LW * k / 2:.2f} {120 - LH * k / 2:.2f}) scale({k:.4f})"><path d="{LOGO_D}" fill="{INDIGO}"/></g>', 240, 240)
+    write(f"{D_PRESS}/Social/SVG/thumbnail-240x240.svg", s)
+    draw([(s, f"{D_PRESS}/Social/PNG/thumbnail-240x240.png", 240, 240)])
+
+
+def press_kit():
+    """knode-press-kit.zip, what knode.md/press gives: logos, app icons, screenshots, texts and the licence.
+
+    The social images and the drafts of the posts stay out: they are for us."""
+    files = {}
+    for form in ("Horizontal", "Stacked", "Symbol", "Wordmark"):
+        for kind in ("Transparent", "With Background"):
+            for ext in ("SVG", "PNG"):
+                folder = os.path.join(KIT, D_LOGO, form, kind, ext)
+                for f in sorted(os.listdir(folder)):
+                    files[f"Logos/{form}/{kind}/{f}"] = os.path.join(folder, f)
+    icons = os.path.join(KIT, D_ICON)
+    for to, rel in [("knode-app-icon-ios-1024.png", "iOS/knode-app-icon-ios-1024.png"),
+                    ("knode-app-icon-macos-1024.png", "macOS/PNG/knode-app-icon-macos-1024.png"),
+                    ("knode-app-icon-macos-dark-1024.png", "macOS/PNG/knode-app-icon-macos-dark-1024.png"),
+                    ("knode-app-icon-macos.svg", "macOS/knode-app-icon-macos.svg"),
+                    ("knode-app-icon-macos-dark.svg", "macOS/knode-app-icon-macos-dark.svg")]:
+        files[f"App Icons/{to}"] = os.path.join(icons, rel)
+    press = os.path.join(KIT, D_PRESS)
+    for folder in ("Mac", "iPhone"):
+        for f in sorted(os.listdir(os.path.join(press, "Screenshots", folder))):
+            if f.endswith(".png"):
+                files[f"Screenshots/{folder}/{f}"] = os.path.join(press, "Screenshots", folder, f)
+    for f in ("Fact Sheet.md", "Descriptions.md"):
+        files[f] = os.path.join(press, f)
+    files["Read Me.md"] = os.path.join(press, "Zip Read Me.md")
+    files["Brand License.md"] = os.path.join(KIT, "BRAND-LICENSE.md")
+    with zipfile.ZipFile(out(f"{D_PRESS}/knode-press-kit.zip"), "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name, path in files.items():
+            # One date for all, so the same files always make the same zip.
+            entry = zipfile.ZipInfo(f"Knode Press Kit/{name}", (2026, 1, 1, 0, 0, 0))
+            entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            z.writestr(entry, open(path, "rb").read())
+
+
 if __name__ == "__main__":
     shutil.rmtree(STAGE, ignore_errors=True)
     os.makedirs(STAGE)
     steps = sys.argv[1:] or ["typography", "logos", "app_icon", "menu_bar", "favicon", "alphabet", "colour", "icons", "platforms", "patterns", "inkscape",
-                             "icns", "favicon_ico", "templates", "app_store", "repo_previews", "readme_headers", "developers", "code", "legal", "guidelines"]
+                             "icns", "favicon_ico", "templates", "app_store", "social", "press_kit", "repo_previews", "readme_headers", "developers", "code", "legal", "guidelines"]
     for step in steps:
         print("-", step, flush=True)
         if step == "inkscape":
