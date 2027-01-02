@@ -18,5 +18,5 @@ python3 Source/kit.py templates code                      # or run single steps
 cd "12 Code/swift/KnodeBrand" && swift test
 ```
 
-Steps: typography, logos, app_icon, favicon, alphabet, colour, icons, patterns, inkscape, icns, favicon_ico, templates, app_store, developers, code, legal, guidelines.
+Steps: typography, logos, app_icon, favicon, alphabet, colour, icons, patterns, inkscape, icns, favicon_ico, templates, app_store, social, press_kit, developers, code, legal, guidelines.
 Steps that queue SVGs (logos, app_icon, favicon, alphabet, icons, patterns) need `inkscape` after them in the same run.

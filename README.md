@@ -25,6 +25,7 @@ concave, with half a cell.
 | | `08 Web` | Favicons, touch and app icons, manifest, link preview, `<head>` snippet |
 | | `09 Banners` | Wide banners named by size (1200×630, 1280×640, 1500×500, 1584×396, 2560×1440) |
 | | `10 Templates` | Posts & stories, presentation slides, stationery |
+| | `13 Press Kit` | Fact sheet, descriptions, screenshots, launch images and the zip of [knode.md/press](https://knode.md/press) |
 | **Developers** | `11 Developers` | Knode Developers, the brand in characters: ASCII logo, icons and favicon, README header, terminal themes |
 | | `12 Code` | Design tokens, CSS, web fonts, icon sprite, Tailwind preset, `KnodeBrand` Swift package |
 | | `Source` | `brand.json` (source of truth), the generator, the grid playground |
@@ -38,6 +39,7 @@ concave, with half a cell.
 | The logo already placed on a colour | `02 Logo/<form>/With Background` |
 | A banner or header image | `09 Banners` |
 | A post or story to edit | `10 Templates/Posts & Stories` |
+| Everything to write about Knode | `13 Press Kit` |
 | The app icon | `07 App Icon` |
 | The Mac app icon, ready for Xcode | `07 App Icon/macOS/AppIcon.icon` and `AppIcon.appiconset` |
 | The menu bar icon (template image) | `07 App Icon/Menu Bar` |
